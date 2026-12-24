@@ -1,0 +1,41 @@
+{
+  "name": "parkx",
+  "private": true,
+  "version": "1.0.0",
+  "description": "ParkX — Smart Parking Space Finder (Monorepo)",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "concurrently -n api,web -c emerald,cyan \"npm run dev --workspace=@parkx/api\" \"npm run dev --workspace=@parkx/web\"",
+    "dev:api": "npm run dev --workspace=@parkx/api",
+    "dev:web": "npm run dev --workspace=@parkx/web",
+    "build": "npm run build --workspace=@parkx/shared && npm run build --workspace=@parkx/api && npm run build --workspace=@parkx/web",
+    "build:shared": "npm run build --workspace=@parkx/shared",
+    "build:api": "npm run build --workspace=@parkx/api",
+    "build:web": "npm run build --workspace=@parkx/web",
+    "typecheck": "npm run typecheck --workspace=@parkx/shared && npm run typecheck --workspace=@parkx/api && npm run typecheck --workspace=@parkx/web",
+    "test": "npm run test --workspace=@parkx/api",
+    "test:unit": "npm run test:unit --workspace=@parkx/api",
+    "test:integration": "npm run test:integration --workspace=@parkx/api",
+    "test:concurrency": "npm run test:concurrency --workspace=@parkx/api",
+    "test:e2e": "npm run test:e2e --workspace=@parkx/web",
+    "db:generate": "npm run db:generate --workspace=@parkx/api",
+    "db:migrate": "npm run db:migrate --workspace=@parkx/api",
+    "db:deploy": "npm run db:deploy --workspace=@parkx/api",
+    "db:seed": "npm run db:seed --workspace=@parkx/api",
+    "db:reset": "npm run db:reset --workspace=@parkx/api",
+    "docker:up": "docker compose up --build -d",
+    "docker:down": "docker compose down",
+    "docker:logs": "docker compose logs -f"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2",
+    "typescript": "^5.7.3"
+  },
+  "engines": {
+    "node": ">=20.0.0",
+    "npm": ">=10.0.0"
+  }
+}

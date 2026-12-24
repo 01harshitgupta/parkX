@@ -1,0 +1,301 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  USER
+  ADMIN
+}
+
+enum VehicleType {
+  COMPACT
+  SEDAN
+  SUV
+  EV
+  BIKE
+}
+
+enum SlotType {
+  STANDARD
+  COMPACT
+  LARGE
+  EV
+  ACCESSIBLE
+  BIKE
+}
+
+enum SlotStatus {
+  AVAILABLE
+  OCCUPIED
+  RESERVED
+  MAINTENANCE
+}
+
+enum BookingStatus {
+  PENDING
+  CONFIRMED
+  CHECKED_IN
+  COMPLETED
+  CANCELLED
+  EXPIRED
+}
+
+enum PaymentStatus {
+  PENDING
+  PAID
+  REFUNDED
+  FAILED
+}
+
+enum WaitlistStatus {
+  WAITING
+  NOTIFIED
+  FULFILLED
+  CANCELLED
+  EXPIRED
+}
+
+enum NotificationType {
+  BOOKING_CONFIRMED
+  BOOKING_CANCELLED
+  BOOKING_EXPIRED
+  CHECKIN_SUCCESS
+  WAITLIST_AVAILABLE
+  SYSTEM
+}
+
+model User {
+  id                  String   @id @default(uuid()) @db.Uuid
+  name                String   @db.VarChar(80)
+  email               String   @unique @db.VarChar(180)
+  passwordHash        String   @map("password_hash")
+  role                UserRole @default(USER)
+  phone               String?  @db.VarChar(20)
+  vehiclePlate        String?  @map("vehicle_plate") @db.VarChar(20)
+  vehicleType         VehicleType @default(SEDAN) @map("vehicle_type")
+  preferredMaxPrice   Decimal? @map("preferred_max_price") @db.Decimal(10, 2)
+  preferredFacilities String[] @default([]) @map("preferred_facilities")
+  notifyEmail         Boolean  @default(true) @map("notify_email")
+  notifyWaitlist      Boolean  @default(true) @map("notify_waitlist")
+  createdAt           DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt           DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  refreshTokens       RefreshToken[]
+  passwordResetTokens PasswordResetToken[]
+  bookings            Booking[]
+  reviews             Review[]
+  notifications       Notification[]
+  waitlistEntries     WaitlistEntry[]
+
+  @@index([role])
+  @@map("users")
+}
+
+model RefreshToken {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  tokenHash String    @unique @map("token_hash")
+  familyId  String    @map("family_id") @db.Uuid
+  userAgent String?   @map("user_agent") @db.VarChar(255)
+  ipAddress String?   @map("ip_address") @db.VarChar(64)
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz(3)
+  revokedAt DateTime? @map("revoked_at") @db.Timestamptz(3)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([familyId])
+  @@index([expiresAt])
+  @@map("refresh_tokens")
+}
+
+model PasswordResetToken {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  tokenHash String    @unique @map("token_hash")
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz(3)
+  usedAt    DateTime? @map("used_at") @db.Timestamptz(3)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("password_reset_tokens")
+}
+
+model ParkingLot {
+  id           String   @id @default(uuid()) @db.Uuid
+  name         String   @db.VarChar(120)
+  slug         String   @unique @db.VarChar(160)
+  description  String   @db.Text
+  address      String   @db.VarChar(240)
+  city         String   @default("Jaipur") @db.VarChar(60)
+  area         String   @db.VarChar(80)
+  latitude     Float
+  longitude    Float
+  hourlyRate   Decimal  @map("hourly_rate") @db.Decimal(10, 2)
+  dailyMaxRate Decimal? @map("daily_max_rate") @db.Decimal(10, 2)
+  openTime     String   @default("00:00") @map("open_time") @db.VarChar(5)
+  closeTime    String   @default("23:59") @map("close_time") @db.VarChar(5)
+  is24Hours    Boolean  @default(true) @map("is_24_hours")
+  isActive     Boolean  @default(true) @map("is_active")
+  isSimulated  Boolean  @default(true) @map("is_simulated")
+  facilities   String[] @default([])
+  imageUrl     String?  @map("image_url") @db.VarChar(500)
+  images       String[] @default([])
+  ratingAvg    Float    @default(0) @map("rating_avg")
+  ratingCount  Int      @default(0) @map("rating_count")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  slots           ParkingSlot[]
+  bookings        Booking[]
+  reviews         Review[]
+  waitlistEntries WaitlistEntry[]
+
+  @@index([city, isActive])
+  @@index([area])
+  @@index([hourlyRate])
+  @@index([latitude, longitude])
+  @@index([ratingAvg])
+  @@map("parking_lots")
+}
+
+model ParkingSlot {
+  id              String     @id @default(uuid()) @db.Uuid
+  lotId           String     @map("lot_id") @db.Uuid
+  slotCode        String     @map("slot_code") @db.VarChar(16)
+  floor           String     @default("G") @db.VarChar(20)
+  slotType        SlotType   @default(STANDARD) @map("slot_type")
+  priceMultiplier Decimal    @default(1.0) @map("price_multiplier") @db.Decimal(4, 2)
+  status          SlotStatus @default(AVAILABLE)
+  sensorId        String?    @unique @map("sensor_id") @db.VarChar(40)
+  sensorOccupied  Boolean    @default(false) @map("sensor_occupied")
+  lastSensorAt    DateTime?  @map("last_sensor_at") @db.Timestamptz(3)
+  createdAt       DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  lot      ParkingLot @relation(fields: [lotId], references: [id], onDelete: Cascade)
+  bookings Booking[]
+
+  @@unique([lotId, slotCode])
+  @@index([lotId, status])
+  @@index([slotType])
+  @@map("parking_slots")
+}
+
+model Booking {
+  id               String        @id @default(uuid()) @db.Uuid
+  bookingCode      String        @unique @map("booking_code") @db.VarChar(24)
+  userId           String        @map("user_id") @db.Uuid
+  lotId            String        @map("lot_id") @db.Uuid
+  slotId           String        @map("slot_id") @db.Uuid
+  vehiclePlate     String        @map("vehicle_plate") @db.VarChar(20)
+  vehicleType      VehicleType   @default(SEDAN) @map("vehicle_type")
+  startTime        DateTime      @map("start_time") @db.Timestamptz(3)
+  endTime          DateTime      @map("end_time") @db.Timestamptz(3)
+  status           BookingStatus @default(PENDING)
+  baseAmount       Decimal       @map("base_amount") @db.Decimal(10, 2)
+  serviceFee       Decimal       @map("service_fee") @db.Decimal(10, 2)
+  gstAmount        Decimal       @map("gst_amount") @db.Decimal(10, 2)
+  totalAmount      Decimal       @map("total_amount") @db.Decimal(10, 2)
+  demandMultiplier Decimal       @default(1.0) @map("demand_multiplier") @db.Decimal(4, 2)
+  qrToken          String        @unique @map("qr_token") @db.VarChar(96)
+  checkedInAt      DateTime?     @map("checked_in_at") @db.Timestamptz(3)
+  expiresAt        DateTime?     @map("expires_at") @db.Timestamptz(3)
+  cancelledAt      DateTime?     @map("cancelled_at") @db.Timestamptz(3)
+  notes            String?       @db.VarChar(300)
+  createdAt        DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user    User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  lot     ParkingLot  @relation(fields: [lotId], references: [id], onDelete: Cascade)
+  slot    ParkingSlot @relation(fields: [slotId], references: [id], onDelete: Cascade)
+  payment Payment?
+
+  @@index([userId, createdAt])
+  @@index([lotId, startTime, endTime])
+  @@index([slotId, startTime, endTime])
+  @@index([status, expiresAt])
+  @@index([createdAt])
+  @@map("bookings")
+}
+
+model Payment {
+  id             String        @id @default(uuid()) @db.Uuid
+  bookingId      String        @unique @map("booking_id") @db.Uuid
+  amount         Decimal       @db.Decimal(10, 2)
+  currency       String        @default("INR") @db.VarChar(3)
+  status         PaymentStatus @default(PENDING)
+  method         String        @default("SIMULATED_UPI") @db.VarChar(32)
+  transactionRef String        @unique @map("transaction_ref") @db.VarChar(64)
+  paidAt         DateTime?     @map("paid_at") @db.Timestamptz(3)
+  createdAt      DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  booking Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+
+  @@index([status])
+  @@index([paidAt])
+  @@map("payments")
+}
+
+model Review {
+  id        String   @id @default(uuid()) @db.Uuid
+  lotId     String   @map("lot_id") @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  rating    Int
+  comment   String   @db.Text
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  lot  ParkingLot @relation(fields: [lotId], references: [id], onDelete: Cascade)
+  user User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([lotId, userId])
+  @@index([lotId, createdAt])
+  @@map("reviews")
+}
+
+model Notification {
+  id        String           @id @default(uuid()) @db.Uuid
+  userId    String           @map("user_id") @db.Uuid
+  type      NotificationType @default(SYSTEM)
+  title     String           @db.VarChar(120)
+  message   String           @db.VarChar(400)
+  isRead    Boolean          @default(false) @map("is_read")
+  metadata  Json?
+  createdAt DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isRead, createdAt])
+  @@map("notifications")
+}
+
+model WaitlistEntry {
+  id           String         @id @default(uuid()) @db.Uuid
+  userId       String         @map("user_id") @db.Uuid
+  lotId        String         @map("lot_id") @db.Uuid
+  desiredStart DateTime       @map("desired_start") @db.Timestamptz(3)
+  desiredEnd   DateTime       @map("desired_end") @db.Timestamptz(3)
+  vehicleType  VehicleType    @default(SEDAN) @map("vehicle_type")
+  status       WaitlistStatus @default(WAITING)
+  notifiedAt   DateTime?      @map("notified_at") @db.Timestamptz(3)
+  createdAt    DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  lot  ParkingLot @relation(fields: [lotId], references: [id], onDelete: Cascade)
+
+  @@index([lotId, status, createdAt])
+  @@index([userId, status])
+  @@map("waitlist_entries")
+}

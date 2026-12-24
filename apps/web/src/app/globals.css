@@ -1,0 +1,99 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  body {
+    @apply bg-[#F5F7FA] text-navy-900 font-sans;
+  }
+}
+
+/* Crisp Utility Map Pins (Transit Blue / Signal Green) */
+.parkx-marker {
+  background: transparent;
+  border: none;
+}
+
+.parkx-pin {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 8px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  box-shadow: 0 2px 6px rgba(17, 24, 39, 0.22);
+  border: 1.5px solid #ffffff;
+  transition: transform 120ms ease, background-color 120ms ease;
+  cursor: pointer;
+}
+
+.parkx-pin:hover,
+.parkx-pin.selected {
+  transform: scale(1.1);
+  z-index: 999;
+}
+
+.parkx-pin-available {
+  background: #111827;
+  color: #ffffff;
+}
+
+.parkx-pin-available.selected {
+  background: #2563EB;
+  color: #ffffff;
+}
+
+.parkx-pin-low {
+  background: #D97706;
+  color: #ffffff;
+}
+
+.parkx-pin-full {
+  background: #9CA3AF;
+  color: #ffffff;
+}
+
+.leaflet-container {
+  font-family: inherit;
+  z-index: 1;
+}
+
+.leaflet-popup-content-wrapper {
+  border-radius: 10px;
+  box-shadow: 0 8px 24px rgba(17, 24, 39, 0.14);
+  border: 1px solid #E5E7EB;
+  padding: 0;
+  overflow: hidden;
+}
+
+.leaflet-popup-content {
+  margin: 0;
+  min-width: 220px;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: #D1D5DB;
+  border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #9CA3AF;
+}
