@@ -60,8 +60,13 @@ export function toBookingDTO(b: BookingWithRelations, includeUser = false): Book
     gstAmount: Number(b.gstAmount),
     totalAmount: Number(b.totalAmount),
     demandMultiplier: Number(b.demandMultiplier),
+    couponCode: b.couponCode,
+    discountAmount: Number(b.discountAmount),
+    overstayFee: Number(b.overstayFee),
+    extendedMinutes: b.extendedMinutes,
     qrToken: b.qrToken,
     checkedInAt: b.checkedInAt ? b.checkedInAt.toISOString() : null,
+    completedAt: b.completedAt ? b.completedAt.toISOString() : null,
     expiresAt: b.expiresAt ? b.expiresAt.toISOString() : null,
     cancelledAt: b.cancelledAt ? b.cancelledAt.toISOString() : null,
     notes: b.notes,
@@ -115,6 +120,56 @@ export async function previewBookingPrice(input: {
  * 2. Overlap verification query against active bookings
  * 3. DB-level GiST exclusion constraint (`bookings_no_overlapping_active_slot`) as the absolute last line of defense
  */
+export async function listActiveCoupons() {
+  const rows = await prisma.coupon.findMany({
+    where: {
+      isActive: true,
+      OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }],
+    },
+    orderBy: { createdAt: 'asc' },
+  });
+  return rows
+    .filter((c) => c.usedCount < c.usageLimit)
+    .map((c) => ({
+      id: c.id,
+      code: c.code,
+      description: c.description,
+      discountType: c.discountType,
+      discountValue: Number(c.discountValue),
+      maxDiscount: c.maxDiscount ? Number(c.maxDiscount) : null,
+      minAmount: Number(c.minAmount),
+    }));
+}
+
+export async function validateCoupon(code: string, subtotal: number) {
+  const normalized = code.trim().toUpperCase();
+  const coupon = await prisma.coupon.findUnique({ where: { code: normalized } });
+  if (!coupon || !coupon.isActive) {
+    throw AppError.badRequest('Invalid promo code');
+  }
+  if (coupon.expiresAt && coupon.expiresAt < new Date()) {
+    throw AppError.badRequest('This promo code has expired');
+  }
+  if (coupon.usedCount >= coupon.usageLimit) {
+    throw AppError.badRequest('This promo code has reached its usage limit');
+  }
+  if (subtotal < Number(coupon.minAmount)) {
+    throw AppError.badRequest(`Minimum booking subtotal of ₹${Number(coupon.minAmount)} required for ${normalized}`);
+  }
+
+  let discount =
+    coupon.discountType === 'FLAT'
+      ? Number(coupon.discountValue)
+      : (subtotal * Number(coupon.discountValue)) / 100;
+  if (coupon.maxDiscount) {
+    discount = Math.min(discount, Number(coupon.maxDiscount));
+  }
+  discount = Math.min(discount, subtotal);
+  discount = Math.round(discount * 100) / 100;
+
+  return { code: coupon.code, description: coupon.description, discountAmount: discount };
+}
+
 export async function createBooking(
   userId: string,
   input: {
@@ -125,9 +180,22 @@ export async function createBooking(
     vehiclePlate: string;
     vehicleType: VehicleType;
     confirmImmediately?: boolean;
+    couponCode?: string;
     notes?: string;
   },
+  idempotencyKey?: string,
 ): Promise<BookingDTO> {
+  // Idempotency replay protection against duplicate clicks/network retries
+  if (idempotencyKey && idempotencyKey.length >= 8) {
+    const existing = await prisma.booking.findUnique({
+      where: { idempotencyKey: idempotencyKey.slice(0, 80) },
+      include: bookingInclude,
+    });
+    if (existing && existing.userId === userId) {
+      return toBookingDTO(existing);
+    }
+  }
+
   const startTime = new Date(input.startTime);
   const endTime = new Date(input.endTime);
 
@@ -209,6 +277,26 @@ export async function createBooking(
           dailyMaxRate: lot.dailyMaxRate ? Number(lot.dailyMaxRate) : null,
         });
 
+        // Optional server-side promo coupon validation + atomic usage increment
+        let appliedCouponCode: string | null = null;
+        let discountAmount = 0;
+        if (input.couponCode && input.couponCode.trim().length > 0) {
+          const check = await validateCoupon(input.couponCode, price.subtotal);
+          const inc = await tx.coupon.updateMany({
+            where: { code: check.code, isActive: true },
+            data: { usedCount: { increment: 1 } },
+          });
+          if (inc.count > 0) {
+            appliedCouponCode = check.code;
+            discountAmount = check.discountAmount;
+          }
+        }
+
+        const discountedSub = Math.max(0, price.subtotal - discountAmount);
+        const serviceFee = Math.round(discountedSub * 0.05 * 100) / 100;
+        const gstAmount = Math.round((discountedSub + serviceFee) * 0.18 * 100) / 100;
+        const totalAmount = Math.round((discountedSub + serviceFee + gstAmount) * 100) / 100;
+
         const booking = await tx.booking.create({
           data: {
             bookingCode: generateBookingCode(),
@@ -220,20 +308,23 @@ export async function createBooking(
             startTime,
             endTime,
             status: confirmNow ? 'CONFIRMED' : 'PENDING',
-            baseAmount: price.subtotal,
-            serviceFee: price.serviceFee,
-            gstAmount: price.gstAmount,
-            totalAmount: price.totalAmount,
+            baseAmount: discountedSub,
+            serviceFee,
+            gstAmount,
+            totalAmount,
             demandMultiplier: price.demandMultiplier,
+            couponCode: appliedCouponCode,
+            discountAmount,
+            idempotencyKey: idempotencyKey && idempotencyKey.length >= 8 ? idempotencyKey.slice(0, 80) : null,
             qrToken: generateQrToken(),
             expiresAt,
             notes: input.notes || null,
             payment: {
               create: {
-                amount: price.totalAmount,
+                amount: totalAmount,
                 currency: 'INR',
                 status: confirmNow ? 'PAID' : 'PENDING',
-                method: 'SIMULATED_UPI',
+                method: confirmNow ? 'SIMULATED_UPI' : 'PENDING_SELECTION',
                 transactionRef: `TXN-${crypto.randomBytes(6).toString('hex').toUpperCase()}`,
                 paidAt: confirmNow ? now : null,
               },
@@ -490,15 +581,142 @@ export async function getBookingById(userId: string, isAdmin: boolean, bookingId
   return toBookingDTO(booking, isAdmin);
 }
 
+export async function checkOutBooking(userId: string, isAdmin: boolean, bookingId: string): Promise<BookingDTO> {
+  const booking = await prisma.booking.findUnique({
+    where: { id: bookingId },
+    include: { ...bookingInclude, lot: true, slot: true },
+  });
+  if (!booking) throw AppError.notFound('Booking not found');
+  if (!isAdmin && booking.userId !== userId) throw AppError.forbidden();
+  if (!['CHECKED_IN', 'CONFIRMED'].includes(booking.status)) {
+    throw AppError.conflict(`Cannot check out a booking with status ${booking.status}`);
+  }
+
+  const now = new Date();
+  let overstayFee = 0;
+  if (now > booking.endTime) {
+    const overstayMinutes = Math.ceil((now.getTime() - booking.endTime.getTime()) / 60_000);
+    const overstayBlocks = Math.ceil(overstayMinutes / 30);
+    overstayFee = Math.round(overstayBlocks * (Number(booking.lot.hourlyRate) / 2) * 1.25 * 100) / 100;
+  }
+
+  const updated = await prisma.$transaction(async (tx) => {
+    const b = await tx.booking.update({
+      where: { id: bookingId },
+      data: {
+        status: 'COMPLETED',
+        completedAt: now,
+        overstayFee,
+        totalAmount: Math.round((Number(booking.totalAmount) + overstayFee) * 100) / 100,
+      },
+      include: bookingInclude,
+    });
+    await tx.parkingSlot.updateMany({
+      where: { id: booking.slotId, status: { in: ['OCCUPIED', 'RESERVED'] } },
+      data: { status: 'AVAILABLE', sensorOccupied: false, lastSensorAt: now },
+    });
+    return b;
+  });
+
+  await invalidateLotCaches(updated.lotId);
+  await broadcastLotAvailability(updated.lotId);
+  emitSlotStatus({
+    lotId: updated.lotId,
+    slotId: updated.slotId,
+    slotCode: updated.slot.slotCode,
+    status: 'AVAILABLE',
+    sensorOccupied: false,
+    lastSensorAt: now.toISOString(),
+  });
+  await createNotification({
+    userId: updated.userId,
+    type: 'SYSTEM',
+    title: 'Checked Out & Bay Released',
+    message:
+      overstayFee > 0
+        ? `Thanks for parking at ${updated.lot.name}. Overstay fee: ₹${overstayFee}. Bay ${updated.slot.slotCode} is now free.`
+        : `Thanks for parking at ${updated.lot.name}! Bay ${updated.slot.slotCode} has been released.`,
+    metadata: { bookingId: updated.id },
+  });
+  await notifyWaitlistForLot(updated.lotId, updated.lot.name).catch(() => undefined);
+  return toBookingDTO(updated);
+}
+
+export async function extendBooking(
+  userId: string,
+  isAdmin: boolean,
+  bookingId: string,
+  minutes: number,
+): Promise<BookingDTO> {
+  const booking = await prisma.booking.findUnique({
+    where: { id: bookingId },
+    include: { ...bookingInclude, lot: true, slot: true },
+  });
+  if (!booking) throw AppError.notFound('Booking not found');
+  if (!isAdmin && booking.userId !== userId) throw AppError.forbidden();
+  if (!['PENDING', 'CONFIRMED', 'CHECKED_IN'].includes(booking.status)) {
+    throw AppError.conflict(`Cannot extend a booking in ${booking.status} state`);
+  }
+
+  const nextEnd = new Date(booking.endTime.getTime() + minutes * 60_000);
+  const extraHours = minutes / 60;
+  const extraBase = Math.round(Number(booking.lot.hourlyRate) * Number(booking.slot.priceMultiplier) * Number(booking.demandMultiplier) * extraHours * 100) / 100;
+  const extraFee = Math.round(extraBase * 0.05 * 100) / 100;
+  const extraGst = Math.round((extraBase + extraFee) * 0.18 * 100) / 100;
+  const extraTotal = Math.round((extraBase + extraFee + extraGst) * 100) / 100;
+
+  try {
+    const updated = await prisma.$transaction(async (tx) => {
+      const conflict = await tx.booking.findFirst({
+        where: {
+          slotId: booking.slotId,
+          id: { not: booking.id },
+          status: { in: ['PENDING', 'CONFIRMED', 'CHECKED_IN'] },
+          startTime: { lt: nextEnd },
+          endTime: { gt: booking.endTime },
+        },
+      });
+      if (conflict) {
+        throw AppError.conflict('Cannot extend — another driver has reserved this bay right after you.', 'EXTENSION_CONFLICT');
+      }
+
+      return tx.booking.update({
+        where: { id: booking.id },
+        data: {
+          endTime: nextEnd,
+          extendedMinutes: { increment: minutes },
+          baseAmount: Math.round((Number(booking.baseAmount) + extraBase) * 100) / 100,
+          serviceFee: Math.round((Number(booking.serviceFee) + extraFee) * 100) / 100,
+          gstAmount: Math.round((Number(booking.gstAmount) + extraGst) * 100) / 100,
+          totalAmount: Math.round((Number(booking.totalAmount) + extraTotal) * 100) / 100,
+        },
+        include: bookingInclude,
+      });
+    });
+
+    await invalidateLotCaches(updated.lotId);
+    emitBookingUpdate(updated.userId, { bookingId: updated.id, lotId: updated.lotId, status: updated.status });
+    return toBookingDTO(updated);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : '';
+    if (msg.includes('23P01') || msg.includes('bookings_no_overlapping_active_slot')) {
+      throw AppError.conflict('Cannot extend — another driver has reserved this bay right after you.', 'EXTENSION_CONFLICT');
+    }
+    throw err;
+  }
+}
+
 export async function listAllBookings(query: {
   status?: BookingStatus;
   lotId?: string;
+  ownerId?: string;
   page: number;
   limit: number;
 }) {
   const where: Prisma.BookingWhereInput = {};
   if (query.status) where.status = query.status;
   if (query.lotId) where.lotId = query.lotId;
+  if (query.ownerId) where.lot = { ownerId: query.ownerId };
 
   const [total, rows] = await Promise.all([
     prisma.booking.count({ where }),

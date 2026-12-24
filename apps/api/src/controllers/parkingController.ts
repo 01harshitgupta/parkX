@@ -61,24 +61,34 @@ export async function getLotById(req: Request, res: Response) {
   res.json({ success: true, data: lot });
 }
 
+export async function geocode(req: Request, res: Response) {
+  const q = typeof req.query.q === 'string' ? req.query.q : '';
+  const results = await parkingService.geocodeLandmark(q);
+  res.json({ success: true, data: results });
+}
+
 export async function adminListLots(req: Request, res: Response) {
   const params = req.query as unknown as SearchParams;
-  const result = await parkingService.searchParkingLots(params, undefined, true);
+  const ownerFilter = req.user?.role === 'OWNER' ? req.user.id : undefined;
+  const result = await parkingService.searchParkingLots(params, undefined, true, ownerFilter);
   res.json({ success: true, data: result });
 }
 
 export async function createLot(req: Request, res: Response) {
-  const lot = await parkingService.createParkingLot(req.body);
+  const ownerId = req.user?.role === 'OWNER' ? req.user.id : undefined;
+  const lot = await parkingService.createParkingLot({ ...req.body, ownerId });
   res.status(201).json({ success: true, data: lot });
 }
 
 export async function updateLot(req: Request, res: Response) {
-  const lot = await parkingService.updateParkingLot(String(req.params.id), req.body);
+  const ownerScope = req.user?.role === 'OWNER' ? req.user.id : undefined;
+  const lot = await parkingService.updateParkingLot(String(req.params.id), req.body, ownerScope);
   res.json({ success: true, data: lot });
 }
 
 export async function deleteLot(req: Request, res: Response) {
-  await parkingService.deleteParkingLot(String(req.params.id));
+  const ownerScope = req.user?.role === 'OWNER' ? req.user.id : undefined;
+  await parkingService.deleteParkingLot(String(req.params.id), ownerScope);
   res.json({ success: true, data: { deleted: true } });
 }
 

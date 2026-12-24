@@ -58,6 +58,8 @@ export default function ParkingDetailPage() {
   const [vehiclePlate, setVehiclePlate] = useState(user?.vehiclePlate ?? '');
   const [vehicleType, setVehicleType] = useState<VehicleType>(user?.vehicleType ?? 'SEDAN');
   const [confirmImmediately] = useState(false);
+  const [couponInput, setCouponInput] = useState('');
+  const [appliedCoupon, setAppliedCoupon] = useState<{ code: string; discountAmount: number; description: string } | null>(null);
   const [reviewRating, setReviewRating] = useState(5);
   const [reviewComment, setReviewComment] = useState('');
 
@@ -122,9 +124,11 @@ export default function ParkingDetailPage() {
   });
 
   const bookMutation = useMutation({
-    mutationFn: () =>
-      apiFetch<BookingDTO>('/bookings', {
+    mutationFn: () => {
+      const idemKey = `pkx-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+      return apiFetch<BookingDTO>('/bookings', {
         method: 'POST',
+        headers: { 'Idempotency-Key': idemKey },
         body: JSON.stringify({
           lotId: id,
           slotId: selectedSlotId,
@@ -133,8 +137,10 @@ export default function ParkingDetailPage() {
           vehiclePlate: vehiclePlate.trim().toUpperCase(),
           vehicleType,
           confirmImmediately,
+          ...(appliedCoupon ? { couponCode: appliedCoupon.code } : {}),
         }),
-      }),
+      });
+    },
     onSuccess: (booking) => {
       toast('Reservation locked successfully!', 'success');
       queryClient.invalidateQueries({ queryKey: ['parking-detail', id] });
@@ -489,26 +495,74 @@ export default function ParkingDetailPage() {
                 </div>
 
                 {price && (
-                  <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-xs space-y-2">
-                    <div className="flex justify-between text-slate-600">
-                      <span>Base ({price.billedHours} hr × {price.demandMultiplier}x demand)</span>
-                      <span className="font-semibold text-navy-900">{formatCurrency(price.subtotal)}</span>
+                  <div className="space-y-2.5">
+                    {/* Promo Coupon */}
+                    <div className="flex gap-1.5">
+                      <Input
+                        placeholder="Promo (FIRST50, PARK20, EV15)"
+                        value={couponInput}
+                        onChange={(e) => setCouponInput(e.target.value.toUpperCase())}
+                        className="font-mono text-xs uppercase"
+                      />
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="h-9 shrink-0"
+                        onClick={async () => {
+                          if (!couponInput.trim()) return;
+                          try {
+                            const res = await apiFetch<{ code: string; discountAmount: number; description: string }>(
+                              '/bookings/apply-coupon',
+                              {
+                                method: 'POST',
+                                body: JSON.stringify({ code: couponInput.trim(), subtotal: price.subtotal }),
+                              },
+                            );
+                            setAppliedCoupon(res);
+                            toast(`Applied ${res.code}: -${formatCurrency(res.discountAmount)}`, 'success');
+                          } catch (err) {
+                            setAppliedCoupon(null);
+                            toast(err instanceof ApiError ? err.message : 'Invalid promo code', 'error');
+                          }
+                        }}
+                      >
+                        Apply
+                      </Button>
                     </div>
-                    <div className="flex justify-between text-slate-600">
-                      <span>Platform service fee (5%)</span>
-                      <span>{formatCurrency(price.serviceFee)}</span>
+
+                    <div className="rounded-xl border border-gray-200 bg-gray-50 p-4 text-xs space-y-2">
+                      <div className="flex justify-between text-gray-600">
+                        <span>Base ({price.billedHours} hr × {price.demandMultiplier}x)</span>
+                        <span className="font-semibold text-navy-900 tabular-nums">{formatCurrency(price.subtotal)}</span>
+                      </div>
+                      {appliedCoupon && (
+                        <div className="flex justify-between text-green-700 font-semibold">
+                          <span>Coupon ({appliedCoupon.code})</span>
+                          <span className="tabular-nums">-{formatCurrency(appliedCoupon.discountAmount)}</span>
+                        </div>
+                      )}
+                      <div className="flex justify-between text-gray-600">
+                        <span>Platform service fee (5%)</span>
+                        <span className="tabular-nums">{formatCurrency(appliedCoupon ? Math.max(0, price.subtotal - appliedCoupon.discountAmount) * 0.05 : price.serviceFee)}</span>
+                      </div>
+                      <div className="flex justify-between text-gray-600">
+                        <span>GST (18%)</span>
+                        <span className="tabular-nums">{formatCurrency(appliedCoupon ? Math.max(0, price.subtotal - appliedCoupon.discountAmount) * 1.05 * 0.18 : price.gstAmount)}</span>
+                      </div>
+                      <div className="flex justify-between border-t border-gray-200 pt-2 text-sm font-bold text-navy-900">
+                        <span>Total Payable</span>
+                        <span className="font-mono text-blue-600 tabular-nums">
+                          {formatCurrency(
+                            appliedCoupon
+                              ? Math.round(Math.max(0, price.subtotal - appliedCoupon.discountAmount) * 1.05 * 1.18 * 100) / 100
+                              : price.totalAmount,
+                          )}
+                        </span>
+                      </div>
+                      {price.reasons.length > 0 && (
+                        <p className="pt-1 text-[10px] text-gray-500">{price.reasons.join(' · ')}</p>
+                      )}
                     </div>
-                    <div className="flex justify-between text-slate-600">
-                      <span>GST (18%)</span>
-                      <span>{formatCurrency(price.gstAmount)}</span>
-                    </div>
-                    <div className="flex justify-between border-t border-slate-200 pt-2 text-sm font-extrabold text-navy-900">
-                      <span>Total Payable</span>
-                      <span className="text-emerald-600">{formatCurrency(price.totalAmount)}</span>
-                    </div>
-                    {price.reasons.length > 0 && (
-                      <p className="pt-1 text-[10px] text-slate-500">{price.reasons.join(' · ')}</p>
-                    )}
                   </div>
                 )}
 

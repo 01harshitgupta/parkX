@@ -12,6 +12,8 @@ import {
   XCircle,
   QrCode,
   ListChecks,
+  Heart,
+  RotateCcw,
 } from 'lucide-react';
 import {
   FACILITY_OPTIONS,
@@ -31,7 +33,7 @@ import { Badge, Button, Card, Input, Label, Select, Skeleton } from '@/component
 import { useToast } from '@/components/ui/toast';
 import { cn, formatCurrency, formatDateTime } from '@/lib/utils';
 
-type TabKey = 'active' | 'history' | 'waitlist' | 'notifications' | 'profile';
+type TabKey = 'active' | 'history' | 'favorites' | 'waitlist' | 'notifications' | 'profile';
 
 function DashboardContent() {
   const { user, setUser } = useAuth();
@@ -53,6 +55,12 @@ function DashboardContent() {
   const { data: waitlist } = useQuery({
     queryKey: ['my-waitlist'],
     queryFn: () => apiFetch<WaitlistEntryDTO[]>('/waitlist/me'),
+  });
+
+  const { data: favorites } = useQuery({
+    queryKey: ['my-favorites'],
+    queryFn: () =>
+      apiFetch<Array<{ id: string; name: string; city: string; area: string; hourlyRate: number; availableSlots: number; totalSlots: number }>>('/favorites'),
   });
 
   useEffect(() => {
@@ -161,6 +169,7 @@ function DashboardContent() {
         {[
           { key: 'active', label: `Active (${activeBookings.length})`, icon: CalendarClock },
           { key: 'history', label: `History (${historyBookings.length})`, icon: Clock },
+          { key: 'favorites', label: `Saved (${favorites?.length ?? 0})`, icon: Heart },
           { key: 'waitlist', label: 'Waitlist', icon: ListChecks },
           { key: 'notifications', label: `Notifications${unread > 0 ? ` (${unread})` : ''}`, icon: Bell },
           { key: 'profile', label: 'Profile & Settings', icon: UserIcon },
@@ -231,6 +240,13 @@ function DashboardContent() {
                         <QrCode className="h-3.5 w-3.5" /> View Pass
                       </Button>
                     </Link>
+                    {tab === 'history' && (
+                      <Link href={`/parking/${b.lotId}`}>
+                        <Button variant="navy" size="sm">
+                          <RotateCcw className="h-3.5 w-3.5" /> Book Again
+                        </Button>
+                      </Link>
+                    )}
                     {['PENDING', 'CONFIRMED'].includes(b.status) && (
                       <Button
                         variant="ghost"
@@ -241,6 +257,29 @@ function DashboardContent() {
                         <XCircle className="h-3.5 w-3.5" /> Cancel
                       </Button>
                     )}
+                  </div>
+                </Card>
+              ))
+            )}
+          </div>
+        )}
+
+        {tab === 'favorites' && (
+          <div className="grid gap-4 sm:grid-cols-2">
+            {(favorites ?? []).length === 0 ? (
+              <Card className="col-span-full p-10 text-center text-sm text-gray-500">
+                No saved parking lots yet. Tap the heart icon on any lot in Explore to save it here.
+              </Card>
+            ) : (
+              (favorites ?? []).map((fav) => (
+                <Card key={fav.id} className="flex items-center justify-between p-5">
+                  <div>
+                    <Link href={`/parking/${fav.id}`} className="font-bold text-navy-900 hover:text-blue-600">{fav.name}</Link>
+                    <p className="text-xs text-gray-500">{fav.area}, {fav.city} · {fav.availableSlots}/{fav.totalSlots} open</p>
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <span className="font-mono text-sm font-bold text-navy-900">{formatCurrency(fav.hourlyRate)}/hr</span>
+                    <Link href={`/parking/${fav.id}`}><Button size="sm">Book</Button></Link>
                   </div>
                 </Card>
               ))

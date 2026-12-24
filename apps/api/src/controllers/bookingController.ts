@@ -16,9 +16,39 @@ export async function previewPrice(req: Request, res: Response) {
   res.json({ success: true, data: breakdown });
 }
 
+export async function listCoupons(_req: Request, res: Response) {
+  const coupons = await bookingService.listActiveCoupons();
+  res.json({ success: true, data: coupons });
+}
+
+export async function applyCoupon(req: Request, res: Response) {
+  const result = await bookingService.validateCoupon(req.body.code, req.body.subtotal);
+  res.json({ success: true, data: result });
+}
+
 export async function create(req: Request, res: Response) {
-  const booking = await bookingService.createBooking(req.user!.id, req.body);
+  const idempotencyKey = typeof req.headers['idempotency-key'] === 'string' ? req.headers['idempotency-key'] : undefined;
+  const booking = await bookingService.createBooking(req.user!.id, req.body, idempotencyKey);
   res.status(201).json({ success: true, data: booking });
+}
+
+export async function checkOut(req: Request, res: Response) {
+  const booking = await bookingService.checkOutBooking(
+    req.user!.id,
+    req.user!.role === 'ADMIN',
+    String(req.params.id),
+  );
+  res.json({ success: true, data: booking });
+}
+
+export async function extend(req: Request, res: Response) {
+  const booking = await bookingService.extendBooking(
+    req.user!.id,
+    req.user!.role === 'ADMIN',
+    String(req.params.id),
+    Number(req.body.minutes),
+  );
+  res.json({ success: true, data: booking });
 }
 
 export async function confirm(req: Request, res: Response) {

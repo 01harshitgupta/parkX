@@ -42,7 +42,7 @@ function LoginContent() {
       if (nextPath && nextPath.startsWith('/')) {
         router.push(nextPath);
       } else {
-        router.push(user.role === 'ADMIN' ? '/admin' : '/dashboard');
+        router.push(user.role === 'ADMIN' || user.role === 'OWNER' ? '/admin' : '/dashboard');
       }
     } catch (err) {
       setErrorMsg(err instanceof ApiError ? err.message : 'Unable to sign in');
@@ -87,7 +87,7 @@ function LoginContent() {
           </Button>
         </form>
 
-        <div className="mt-6 rounded-xl bg-slate-50 p-3.5 text-xs text-slate-600">
+        <div className="mt-6 rounded-xl bg-gray-50 p-3.5 text-xs text-gray-600 border border-gray-200">
           <div className="font-semibold text-navy-800">Seeded demo accounts (click to fill):</div>
           <div className="mt-2 flex flex-wrap gap-2">
             <button
@@ -96,9 +96,19 @@ function LoginContent() {
                 setValue('email', 'demo@parkx.in');
                 setValue('password', 'Demo@1234');
               }}
-              className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 font-medium hover:border-emerald-400"
+              className="rounded-lg border border-gray-200 bg-white px-2.5 py-1 font-medium hover:border-blue-400"
             >
               Driver Demo
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setValue('email', 'owner@parkx.in');
+                setValue('password', 'Owner@1234');
+              }}
+              className="rounded-lg border border-gray-200 bg-white px-2.5 py-1 font-medium hover:border-blue-400"
+            >
+              Lot Owner Demo
             </button>
             <button
               type="button"
@@ -106,7 +116,7 @@ function LoginContent() {
                 setValue('email', 'admin@parkx.in');
                 setValue('password', 'Admin@1234');
               }}
-              className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 font-medium hover:border-emerald-400"
+              className="rounded-lg border border-gray-200 bg-white px-2.5 py-1 font-medium hover:border-blue-400"
             >
               Admin Demo
             </button>

@@ -2,7 +2,7 @@
 
 > **Find Parking. Save Time. Park Smart.**
 
-ParkX is a full-stack, zero-budget, open-source smart parking discovery and reservation platform built as a production-grade modular monolith. Drivers discover nearby parking across **55 simulated locations in Jaipur, India**, inspect live availability on an interactive OpenStreetMap/Leaflet map, compare dynamic prices and transparent smart scores, and reserve bays with **database-enforced double-booking protection** and simulated QR check-in.
+ParkX is a full-stack, zero-budget, open-source smart parking discovery and reservation platform built as a production-grade modular monolith. Drivers discover nearby parking across **124 simulated locations in 6 Indian cities** (*Jaipur, Bengaluru, Gurugram, Hyderabad, Pune, Chandigarh*), inspect live availability on a **clustered OpenStreetMap/Leaflet map** with **Nominatim landmark autocomplete**, apply promo codes (`FIRST50`, `PARK20`, `EV15`), save favorites, extend bookings mid-trip, check out with overstay calculation, and reserve bays with **database-enforced double-booking protection** (`btree_gist` + `Idempotency-Key`) and honest two-step checkout.
 
 ---
 
@@ -108,7 +108,10 @@ npm run db:seed
 
 Demo accounts created by the seed:
 - **Admin**: `admin@parkx.in` / `Admin@1234`
+- **Lot Owner (Multi-Tenant)**: `owner@parkx.in` / `Owner@1234` (12 assigned lots)
 - **Driver**: `demo@parkx.in` / `Demo@1234`
+
+Promo codes: `FIRST50`, `PARK20`, `EV15`
 
 ### 3. Run Both Apps
 ```bash

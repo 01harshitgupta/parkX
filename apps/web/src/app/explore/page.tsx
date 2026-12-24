@@ -13,8 +13,9 @@ import {
   Zap,
   RotateCcw,
 } from 'lucide-react';
-import type { CitySummaryDTO, PaginatedResponse, ParkingLotDTO } from '@parkx/shared';
+import type { CitySummaryDTO, GeocodeResultDTO, PaginatedResponse, ParkingLotDTO } from '@parkx/shared';
 import { apiFetch } from '@/lib/api';
+import { useAuth } from '@/hooks/useAuth';
 import { useSocket } from '@/hooks/useSocket';
 import { Navbar } from '@/components/layout/Navbar';
 import { ParkingCard } from '@/components/parking/ParkingCard';
@@ -31,10 +32,13 @@ function ExploreContent() {
   const searchParams = useSearchParams();
   const queryClient = useQueryClient();
   const { toast } = useToast();
+  const { isAuthenticated } = useAuth();
   const { socket, connected } = useSocket(true);
 
   const [city, setCity] = useState(searchParams.get('city') ?? 'Jaipur');
   const [q, setQ] = useState(searchParams.get('q') ?? '');
+  const [geoSuggestions, setGeoSuggestions] = useState<GeocodeResultDTO[]>([]);
+  const [showSuggestions, setShowSuggestions] = useState(false);
   const [sortBy, setSortBy] = useState<'recommended' | 'distance' | 'price_asc' | 'price_desc' | 'rating' | 'availability'>('recommended');
   const [maxPrice, setMaxPrice] = useState<string>('');
   const [radiusKm, setRadiusKm] = useState<string>('25');
@@ -55,6 +59,48 @@ function ExploreContent() {
     staleTime: 5 * 60_000,
   });
 
+  const { data: favoritesData } = useQuery({
+    queryKey: ['my-favorites'],
+    queryFn: () => apiFetch<Array<{ id: string }>>('/favorites'),
+    enabled: isAuthenticated,
+  });
+  const favSet = useMemo(() => new Set((favoritesData ?? []).map((f) => f.id)), [favoritesData]);
+
+  // Debounced OpenStreetMap Nominatim landmark autocomplete (cached in Redis on API)
+  useEffect(() => {
+    const trimmed = q.trim();
+    if (trimmed.length < 3 || !showSuggestions) {
+      setGeoSuggestions([]);
+      return;
+    }
+    const timer = setTimeout(async () => {
+      try {
+        const res = await apiFetch<GeocodeResultDTO[]>(
+          `/parking/geocode?q=${encodeURIComponent(`${trimmed}${city !== 'ALL' ? ` ${city}` : ' India'}`)}`,
+        );
+        setGeoSuggestions(res);
+      } catch {
+        setGeoSuggestions([]);
+      }
+    }, 380);
+    return () => clearTimeout(timer);
+  }, [q, city, showSuggestions]);
+
+  const toggleFavorite = async (lotId: string) => {
+    if (!isAuthenticated) {
+      toast('Sign in to save favorite parking lots', 'info');
+      return;
+    }
+    const isFav = favSet.has(lotId);
+    try {
+      await apiFetch(`/favorites/${lotId}`, { method: isFav ? 'DELETE' : 'POST' });
+      queryClient.invalidateQueries({ queryKey: ['my-favorites'] });
+      toast(isFav ? 'Removed from favorites' : 'Saved to favorites', 'success');
+    } catch {
+      toast('Could not update favorite', 'error');
+    }
+  };
+
   const queryString = useMemo(() => {
     const p = new URLSearchParams();
     if (city && city !== 'ALL') p.set('city', city);
@@ -69,7 +115,7 @@ function ExploreContent() {
     if (evOnly) p.set('evOnly', 'true');
     p.set('sortBy', sortBy);
     p.set('page', String(page));
-    p.set('limit', '20');
+    p.set('limit', city === 'ALL' ? '100' : '25');
     return p.toString();
   }, [city, q, userLocation, radiusKm, maxPrice, availableOnly, evOnly, sortBy, page]);
 
@@ -202,13 +248,41 @@ function ExploreContent() {
               <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
               <Input
                 value={q}
+                onFocus={() => setShowSuggestions(true)}
+                onBlur={() => setTimeout(() => setShowSuggestions(false), 180)}
                 onChange={(e) => {
                   setQ(e.target.value);
+                  setShowSuggestions(true);
                   setPage(1);
                 }}
-                placeholder={`Search ${city === 'ALL' ? 'any area or mall' : `${city} area or mall`}...`}
+                placeholder={`Search ${city === 'ALL' ? 'any landmark or mall' : `${city} landmark or mall`}...`}
                 className="pl-9"
               />
+              {showSuggestions && geoSuggestions.length > 0 && (
+                <div className="absolute left-0 right-0 top-11 z-40 overflow-hidden rounded-xl border border-gray-200 bg-white shadow-elevated">
+                  <div className="border-b border-gray-100 bg-gray-50 px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-gray-500">
+                    OpenStreetMap Places
+                  </div>
+                  {geoSuggestions.map((g, i) => (
+                    <button
+                      key={`${g.lat}-${g.lng}-${i}`}
+                      type="button"
+                      onMouseDown={() => {
+                        setCity('ALL');
+                        setUserLocation([g.lat, g.lng]);
+                        setSortBy('distance');
+                        setQ('');
+                        setShowSuggestions(false);
+                        setRadiusKm('15');
+                        toast(`Searching near ${g.displayName.split(',')[0]}`, 'info');
+                      }}
+                      className="block w-full truncate px-3 py-2 text-left text-xs text-navy-800 hover:bg-blue-50"
+                    >
+                      {g.displayName}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
 
             <div className="flex flex-wrap items-center gap-1.5">
@@ -336,6 +410,8 @@ function ExploreContent() {
                     key={lot.id}
                     lot={lot}
                     selected={lot.id === selectedLotId}
+                    favorited={favSet.has(lot.id)}
+                    onToggleFavorite={toggleFavorite}
                     onSelect={() => setSelectedLotId(lot.id)}
                   />
                 ))
@@ -369,6 +445,17 @@ function ExploreContent() {
             </div>
           )}
         </div>
+      </div>
+      {/* Floating Mobile Map / List Switcher */}
+      <div className="fixed bottom-5 left-1/2 z-40 -translate-x-1/2 lg:hidden">
+        <button
+          type="button"
+          onClick={() => setViewMode((m) => (m === 'map' ? 'list' : 'map'))}
+          className="inline-flex items-center gap-2 rounded-full bg-navy-900 px-5 py-2.5 text-xs font-bold text-white shadow-elevated ring-1 ring-white/10"
+        >
+          {viewMode === 'map' ? <List className="h-4 w-4 text-cyan-400" /> : <MapIcon className="h-4 w-4 text-cyan-400" />}
+          {viewMode === 'map' ? 'Show List' : 'Show Map'}
+        </button>
       </div>
     </div>
   );

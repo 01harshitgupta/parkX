@@ -125,8 +125,13 @@ export interface BookingDTO {
   gstAmount: number;
   totalAmount: number;
   demandMultiplier: number;
+  couponCode: string | null;
+  discountAmount: number;
+  overstayFee: number;
+  extendedMinutes: number;
   qrToken: string;
   checkedInAt: string | null;
+  completedAt: string | null;
   expiresAt: string | null;
   cancelledAt: string | null;
   notes: string | null;
@@ -155,6 +160,22 @@ export interface WaitlistEntryDTO {
   status: WaitlistStatus;
   notifiedAt: string | null;
   createdAt: string;
+}
+
+export interface CouponDTO {
+  id: string;
+  code: string;
+  description: string;
+  discountType: 'FLAT' | 'PERCENT';
+  discountValue: number;
+  maxDiscount: number | null;
+  minAmount: number;
+}
+
+export interface GeocodeResultDTO {
+  displayName: string;
+  lat: number;
+  lng: number;
 }
 
 export interface CitySummaryDTO {

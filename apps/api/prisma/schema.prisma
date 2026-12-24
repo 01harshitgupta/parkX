@@ -9,7 +9,13 @@ datasource db {
 
 enum UserRole {
   USER
+  OWNER
   ADMIN
+}
+
+enum DiscountType {
+  FLAT
+  PERCENT
 }
 
 enum VehicleType {
@@ -87,10 +93,12 @@ model User {
 
   refreshTokens       RefreshToken[]
   passwordResetTokens PasswordResetToken[]
+  ownedLots           ParkingLot[]         @relation("LotOwner")
   bookings            Booking[]
   reviews             Review[]
   notifications       Notification[]
   waitlistEntries     WaitlistEntry[]
+  favoriteLots        FavoriteLot[]
 
   @@index([role])
   @@map("users")
@@ -132,6 +140,7 @@ model PasswordResetToken {
 
 model ParkingLot {
   id           String   @id @default(uuid()) @db.Uuid
+  ownerId      String?  @map("owner_id") @db.Uuid
   name         String   @db.VarChar(120)
   slug         String   @unique @db.VarChar(160)
   description  String   @db.Text
@@ -155,11 +164,14 @@ model ParkingLot {
   createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
+  owner           User?           @relation("LotOwner", fields: [ownerId], references: [id], onDelete: SetNull)
   slots           ParkingSlot[]
   bookings        Booking[]
   reviews         Review[]
   waitlistEntries WaitlistEntry[]
+  favoritedBy     FavoriteLot[]
 
+  @@index([ownerId])
   @@index([city, isActive])
   @@index([area])
   @@index([hourlyRate])
@@ -207,8 +219,14 @@ model Booking {
   gstAmount        Decimal       @map("gst_amount") @db.Decimal(10, 2)
   totalAmount      Decimal       @map("total_amount") @db.Decimal(10, 2)
   demandMultiplier Decimal       @default(1.0) @map("demand_multiplier") @db.Decimal(4, 2)
+  couponCode       String?       @map("coupon_code") @db.VarChar(24)
+  discountAmount   Decimal       @default(0) @map("discount_amount") @db.Decimal(10, 2)
+  overstayFee      Decimal       @default(0) @map("overstay_fee") @db.Decimal(10, 2)
+  extendedMinutes  Int           @default(0) @map("extended_minutes")
+  idempotencyKey   String?       @unique @map("idempotency_key") @db.VarChar(80)
   qrToken          String        @unique @map("qr_token") @db.VarChar(96)
   checkedInAt      DateTime?     @map("checked_in_at") @db.Timestamptz(3)
+  completedAt      DateTime?     @map("completed_at") @db.Timestamptz(3)
   expiresAt        DateTime?     @map("expires_at") @db.Timestamptz(3)
   cancelledAt      DateTime?     @map("cancelled_at") @db.Timestamptz(3)
   notes            String?       @db.VarChar(300)
@@ -298,4 +316,35 @@ model WaitlistEntry {
   @@index([lotId, status, createdAt])
   @@index([userId, status])
   @@map("waitlist_entries")
+}
+
+model Coupon {
+  id            String       @id @default(uuid()) @db.Uuid
+  code          String       @unique @db.VarChar(24)
+  description   String       @db.VarChar(160)
+  discountType  DiscountType @default(FLAT) @map("discount_type")
+  discountValue Decimal      @map("discount_value") @db.Decimal(10, 2)
+  maxDiscount   Decimal?     @map("max_discount") @db.Decimal(10, 2)
+  minAmount     Decimal      @default(0) @map("min_amount") @db.Decimal(10, 2)
+  usageLimit    Int          @default(500) @map("usage_limit")
+  usedCount     Int          @default(0) @map("used_count")
+  isActive      Boolean      @default(true) @map("is_active")
+  expiresAt     DateTime?    @map("expires_at") @db.Timestamptz(3)
+  createdAt     DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@map("coupons")
+}
+
+model FavoriteLot {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  lotId     String   @map("lot_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  lot  ParkingLot @relation(fields: [lotId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, lotId])
+  @@index([userId])
+  @@map("favorite_lots")
 }

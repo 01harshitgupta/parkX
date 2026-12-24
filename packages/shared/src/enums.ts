@@ -1,4 +1,4 @@
-export const USER_ROLES = ['USER', 'ADMIN'] as const;
+export const USER_ROLES = ['USER', 'OWNER', 'ADMIN'] as const;
 export type UserRole = (typeof USER_ROLES)[number];
 
 export const VEHICLE_TYPES = ['COMPACT', 'SEDAN', 'SUV', 'EV', 'BIKE'] as const;

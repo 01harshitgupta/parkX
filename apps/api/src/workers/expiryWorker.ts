@@ -32,6 +32,39 @@ export async function processExpiredBookings(now = new Date()): Promise<{ expire
       take: 50,
     });
 
+    // Also auto-complete past CONFIRMED / CHECKED_IN bookings whose endTime has passed
+    const pastBookings = await prisma.booking.findMany({
+      where: {
+        status: { in: ['CONFIRMED', 'CHECKED_IN'] },
+        endTime: { lt: new Date(now.getTime() - 15 * 60_000) },
+      },
+      take: 30,
+    });
+    for (const pb of pastBookings) {
+      await prisma.$transaction(async (tx) => {
+        const res = await tx.booking.updateMany({
+          where: { id: pb.id, status: { in: ['CONFIRMED', 'CHECKED_IN'] } },
+          data: { status: 'COMPLETED', completedAt: now },
+        });
+        if (res.count === 0) return;
+        const otherActive = await tx.booking.count({
+          where: {
+            slotId: pb.slotId,
+            id: { not: pb.id },
+            status: { in: ['PENDING', 'CONFIRMED', 'CHECKED_IN'] },
+            startTime: { lte: new Date(now.getTime() + 2 * 3_600_000) },
+            endTime: { gt: now },
+          },
+        });
+        if (otherActive === 0) {
+          await tx.parkingSlot.updateMany({
+            where: { id: pb.slotId, status: { in: ['OCCUPIED', 'RESERVED'] } },
+            data: { status: 'AVAILABLE', sensorOccupied: false },
+          });
+        }
+      });
+    }
+
     if (expiredCandidates.length === 0) {
       return { expiredCount: 0 };
     }

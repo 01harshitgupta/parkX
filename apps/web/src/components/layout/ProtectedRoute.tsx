@@ -12,7 +12,7 @@ export function ProtectedRoute({
   children: React.ReactNode;
   requireAdmin?: boolean;
 }) {
-  const { isAuthenticated, isAdmin, loading } = useAuth();
+  const { isAuthenticated, canManageLots, loading } = useAuth();
   const router = useRouter();
   const pathname = usePathname();
 
@@ -22,12 +22,12 @@ export function ProtectedRoute({
       router.replace(`/login?next=${encodeURIComponent(pathname)}`);
       return;
     }
-    if (requireAdmin && !isAdmin) {
+    if (requireAdmin && !canManageLots) {
       router.replace('/dashboard');
     }
-  }, [loading, isAuthenticated, isAdmin, requireAdmin, router, pathname]);
+  }, [loading, isAuthenticated, canManageLots, requireAdmin, router, pathname]);
 
-  if (loading || !isAuthenticated || (requireAdmin && !isAdmin)) {
+  if (loading || !isAuthenticated || (requireAdmin && !canManageLots)) {
     return (
       <div className="mx-auto max-w-6xl space-y-4 px-4 py-12">
         <Skeleton className="h-10 w-64" />

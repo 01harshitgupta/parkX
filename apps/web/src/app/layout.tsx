@@ -1,12 +1,18 @@
 import type { Metadata } from 'next';
-import { DM_Sans, JetBrains_Mono } from 'next/font/google';
+import { Inter, Space_Grotesk, JetBrains_Mono } from 'next/font/google';
 import './globals.css';
 import { Providers } from '@/components/layout/Providers';
 
-const dmSans = DM_Sans({
+const inter = Inter({
   subsets: ['latin'],
-  weight: ['400', '500', '600', '700'],
-  variable: '--font-sans',
+  variable: '--font-inter',
+  display: 'swap',
+});
+
+const spaceGrotesk = Space_Grotesk({
+  subsets: ['latin'],
+  weight: ['500', '600', '700'],
+  variable: '--font-display',
   display: 'swap',
 });
 
@@ -18,15 +24,15 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: 'ParkX — Smart Parking Across 6 Indian Cities',
+  title: 'ParkX — Smart Parking Intelligence Across India',
   description:
-    'Real-time parking finder and reservation app across Jaipur, Gurugram, Hyderabad, Bengaluru, Pune, and Chandigarh.',
+    'Book verified smart parking bays in Jaipur, Gurugram, Hyderabad, Bengaluru, Pune, and Chandigarh with live IoT monitoring, clustering maps, and honest two-step checkout.',
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={`${dmSans.variable} ${jetbrainsMono.variable}`}>
-      <body className="min-h-screen flex flex-col bg-[#F5F7FA] text-navy-900 antialiased">
+    <html lang="en" className={`${inter.variable} ${spaceGrotesk.variable} ${jetbrainsMono.variable}`}>
+      <body className="min-h-screen flex flex-col bg-[#F6F8FB] text-navy-900 antialiased">
         <Providers>{children}</Providers>
       </body>
     </html>

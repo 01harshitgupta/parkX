@@ -9,6 +9,8 @@ interface AuthContextValue {
   loading: boolean;
   isAuthenticated: boolean;
   isAdmin: boolean;
+  isOwner: boolean;
+  canManageLots: boolean;
   login: (email: string, password: string) => Promise<UserDTO>;
   register: (payload: {
     name: string;
@@ -121,6 +123,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         loading,
         isAuthenticated: Boolean(user),
         isAdmin: user?.role === 'ADMIN',
+        isOwner: user?.role === 'OWNER',
+        canManageLots: user?.role === 'ADMIN' || user?.role === 'OWNER',
         login,
         register,
         logout,

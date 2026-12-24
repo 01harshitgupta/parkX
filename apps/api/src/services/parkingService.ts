@@ -143,9 +143,10 @@ export async function searchParkingLots(
   params: SearchParams,
   userPrefs?: { preferredMaxPrice?: number | null; preferredFacilities?: string[] },
   includeInactive = false,
+  ownerIdFilter?: string,
 ): Promise<PaginatedResponse<ParkingLotDTO>> {
   const cacheKey =
-    !userPrefs && !includeInactive
+    !userPrefs && !includeInactive && !ownerIdFilter
       ? `${cacheKeys.searchPrefix}${JSON.stringify(params)}`
       : null;
 
@@ -179,6 +180,7 @@ export async function searchParkingLots(
 
   const where: Prisma.ParkingLotWhereInput = {};
   if (!includeInactive) where.isActive = true;
+  if (ownerIdFilter) where.ownerId = ownerIdFilter;
 
   if (params.city) {
     where.city = { equals: params.city, mode: 'insensitive' };
@@ -506,6 +508,7 @@ export async function createParkingLot(input: {
   images?: string[];
   slotCount?: number;
   evSlotCount?: number;
+  ownerId?: string;
 }) {
   const baseSlug = slugify(`${input.name}-${input.area}`);
   const uniqueSlug = `${baseSlug}-${Math.random().toString(36).slice(2, 6)}`;
@@ -530,6 +533,7 @@ export async function createParkingLot(input: {
         is24Hours: input.is24Hours ?? true,
         isActive: input.isActive ?? true,
         isSimulated: false,
+        ownerId: input.ownerId ?? null,
         facilities: input.facilities ?? [],
         imageUrl: input.imageUrl || 'https://images.unsplash.com/photo-1506521781263-d8422e82f27a?auto=format&fit=crop&w=1000&q=80',
         images: input.images ?? [],
@@ -560,9 +564,12 @@ export async function createParkingLot(input: {
   return getParkingLotById(lot.id);
 }
 
-export async function updateParkingLot(id: string, input: Record<string, unknown>) {
+export async function updateParkingLot(id: string, input: Record<string, unknown>, ownerScope?: string) {
   const existing = await prisma.parkingLot.findUnique({ where: { id } });
   if (!existing) throw AppError.notFound('Parking lot not found');
+  if (ownerScope && existing.ownerId !== ownerScope) {
+    throw AppError.forbidden('You can only edit parking lots you own');
+  }
 
   await prisma.parkingLot.update({
     where: { id },
@@ -590,9 +597,12 @@ export async function updateParkingLot(id: string, input: Record<string, unknown
   return getParkingLotById(id);
 }
 
-export async function deleteParkingLot(id: string) {
+export async function deleteParkingLot(id: string, ownerScope?: string) {
   const existing = await prisma.parkingLot.findUnique({ where: { id } });
   if (!existing) throw AppError.notFound('Parking lot not found');
+  if (ownerScope && existing.ownerId !== ownerScope) {
+    throw AppError.forbidden('You can only delete parking lots you own');
+  }
 
   await prisma.parkingLot.delete({ where: { id } });
   await invalidateLotCaches(id);
@@ -687,6 +697,33 @@ export async function deleteSlot(slotId: string) {
   await prisma.parkingSlot.delete({ where: { id: slotId } });
   await invalidateLotCaches(existing.lotId);
   await broadcastLotAvailability(existing.lotId);
+}
+
+export async function geocodeLandmark(query: string): Promise<Array<{ displayName: string; lat: number; lng: number }>> {
+  const cleaned = query.trim();
+  if (cleaned.length < 3) return [];
+  const cacheKey = `parkx:geo:${cleaned.toLowerCase()}`;
+  const cached = await cacheGet<Array<{ displayName: string; lat: number; lng: number }>>(cacheKey);
+  if (cached) return cached;
+
+  try {
+    const url = `https://nominatim.openstreetmap.org/search?format=json&limit=5&countrycodes=in&q=${encodeURIComponent(cleaned)}`;
+    const res = await fetch(url, {
+      headers: { 'User-Agent': 'ParkX-SmartParking-Demo/1.0 (https://github.com/01harshitgupta/parkX)' },
+      signal: AbortSignal.timeout(3500),
+    });
+    if (!res.ok) return [];
+    const data = (await res.json()) as Array<{ display_name: string; lat: string; lon: string }>;
+    const mapped = data.map((item) => ({
+      displayName: item.display_name,
+      lat: Number(item.lat),
+      lng: Number(item.lon),
+    }));
+    await cacheSet(cacheKey, mapped, 3600);
+    return mapped;
+  } catch {
+    return [];
+  }
 }
 
 export async function getPopularAreas(city?: string) {

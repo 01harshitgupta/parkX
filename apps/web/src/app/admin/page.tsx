@@ -23,9 +23,11 @@ import {
   Cpu,
   RefreshCw,
   Settings2,
+  Download,
 } from 'lucide-react';
 import type { AdminOverviewDTO } from '@parkx/shared';
-import { apiFetch } from '@/lib/api';
+import { apiFetch, API_URL, getAccessToken } from '@/lib/api';
+import { useAuth } from '@/hooks/useAuth';
 import { useSocket } from '@/hooks/useSocket';
 import { Navbar } from '@/components/layout/Navbar';
 import { ProtectedRoute } from '@/components/layout/ProtectedRoute';
@@ -36,7 +38,29 @@ import { formatCurrency, formatDateTime } from '@/lib/utils';
 function AdminContent() {
   const queryClient = useQueryClient();
   const { toast } = useToast();
+  const { isOwner } = useAuth();
   const { socket } = useSocket(true);
+
+  const handleExportCsv = async () => {
+    try {
+      const token = getAccessToken();
+      const res = await fetch(`${API_URL}/admin/bookings/export`, {
+        credentials: 'include',
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+      if (!res.ok) throw new Error('Export failed');
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'parkx-bookings-report.csv';
+      a.click();
+      URL.revokeObjectURL(url);
+      toast('Bookings CSV report downloaded!', 'success');
+    } catch {
+      toast('Failed to export CSV report', 'error');
+    }
+  };
 
   const { data, isLoading, refetch } = useQuery({
     queryKey: ['admin-overview'],
@@ -80,7 +104,10 @@ function AdminContent() {
       <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
         <div>
           <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-2xl font-extrabold text-navy-900">Admin Operations Console</h1>
+            <h1 className="text-2xl font-bold text-navy-900">
+              {isOwner ? 'Lot Owner Portal' : 'Admin Operations Console'}
+            </h1>
+            {isOwner && <Badge variant="slate">Multi-Tenant Scoped</Badge>}
             <Badge variant={data.postgisEnabled ? 'emerald' : 'slate'}>
               <Database className="h-3 w-3" /> {data.postgisEnabled ? 'PostGIS Active' : 'Haversine + B-Tree'}
             </Badge>
@@ -88,12 +115,21 @@ function AdminContent() {
               <Cpu className="h-3 w-3" /> {data.redisConnected ? 'Redis Connected' : 'Redis Fallback'}
             </Badge>
           </div>
-          <p className="mt-1 text-sm text-slate-500">Live telemetry, occupancy trends, and simulated revenue analytics from PostgreSQL.</p>
+          <p className="mt-1 text-sm text-gray-500">
+            {isOwner
+              ? 'Scoped analytics for only the parking facilities assigned to your owner account.'
+              : 'Live telemetry, occupancy trends, and simulated revenue analytics from PostgreSQL.'}
+          </p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Button variant="outline" size="sm" onClick={() => expiryMutation.mutate()} disabled={expiryMutation.isPending}>
-            <RefreshCw className="h-4 w-4" /> Run Expiry Worker
+          <Button variant="outline" size="sm" onClick={handleExportCsv}>
+            <Download className="h-4 w-4" /> Export CSV
           </Button>
+          {!isOwner && (
+            <Button variant="outline" size="sm" onClick={() => expiryMutation.mutate()} disabled={expiryMutation.isPending}>
+              <RefreshCw className="h-4 w-4" /> Run Expiry Worker
+            </Button>
+          )}
           <Button variant="outline" size="sm" onClick={() => refetch()}>Refresh</Button>
           <Link href="/admin/lots">
             <Button size="sm">

@@ -30,15 +30,109 @@ export async function health(_req: Request, res: Response) {
   });
 }
 
-export async function adminOverview(_req: Request, res: Response) {
-  const overview = await getAdminOverview();
+export async function adminOverview(req: Request, res: Response) {
+  const ownerId = req.user?.role === 'OWNER' ? req.user.id : undefined;
+  const overview = await getAdminOverview(ownerId);
   res.json({ success: true, data: overview });
 }
 
 export async function adminBookings(req: Request, res: Response) {
   const q = req.query as unknown as { status?: BookingStatus; lotId?: string; page: number; limit: number };
-  const result = await listAllBookings(q);
+  const ownerId = req.user?.role === 'OWNER' ? req.user.id : undefined;
+  const result = await listAllBookings({ ...q, ownerId });
   res.json({ success: true, data: result });
+}
+
+export async function exportBookingsCsv(req: Request, res: Response) {
+  const ownerId = req.user?.role === 'OWNER' ? req.user.id : undefined;
+  const rows = await prisma.booking.findMany({
+    where: ownerId ? { lot: { ownerId } } : {},
+    include: {
+      lot: { select: { name: true, city: true, area: true } },
+      slot: { select: { slotCode: true } },
+      user: { select: { name: true, email: true } },
+      payment: { select: { status: true, method: true } },
+    },
+    orderBy: { createdAt: 'desc' },
+    take: 500,
+  });
+
+  const csvCell = (val: unknown) => `"${String(val ?? '').replace(/"/g, '""')}"`;
+  const header = ['BookingCode', 'Status', 'Driver', 'Email', 'Lot', 'City', 'Slot', 'StartTime', 'EndTime', 'Coupon', 'DiscountINR', 'OverstayINR', 'TotalINR', 'PaymentStatus', 'PaymentMethod'];
+  const lines = [
+    header.join(','),
+    ...rows.map((r) =>
+      [
+        r.bookingCode,
+        r.status,
+        r.user.name,
+        r.user.email,
+        r.lot.name,
+        r.lot.city,
+        r.slot.slotCode,
+        r.startTime.toISOString(),
+        r.endTime.toISOString(),
+        r.couponCode ?? '',
+        Number(r.discountAmount),
+        Number(r.overstayFee),
+        Number(r.totalAmount),
+        r.payment?.status ?? 'PENDING',
+        r.payment?.method ?? '',
+      ]
+        .map(csvCell)
+        .join(','),
+    ),
+  ];
+
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', 'attachment; filename="parkx-bookings-report.csv"');
+  res.send(lines.join('\n'));
+}
+
+export async function listFavorites(req: Request, res: Response) {
+  const favs = await prisma.favoriteLot.findMany({
+    where: { userId: req.user!.id },
+    include: {
+      lot: {
+        include: { slots: { select: { status: true } } },
+      },
+    },
+    orderBy: { createdAt: 'desc' },
+  });
+  res.json({
+    success: true,
+    data: favs.map((f) => ({
+      id: f.lot.id,
+      name: f.lot.name,
+      city: f.lot.city,
+      area: f.lot.area,
+      address: f.lot.address,
+      hourlyRate: Number(f.lot.hourlyRate),
+      ratingAvg: f.lot.ratingAvg,
+      imageUrl: f.lot.imageUrl,
+      totalSlots: f.lot.slots.length,
+      availableSlots: f.lot.slots.filter((s) => s.status === 'AVAILABLE').length,
+      createdAt: f.createdAt.toISOString(),
+    })),
+  });
+}
+
+export async function addFavorite(req: Request, res: Response) {
+  const lotId = String(req.params.lotId);
+  await prisma.favoriteLot.upsert({
+    where: { userId_lotId: { userId: req.user!.id, lotId } },
+    update: {},
+    create: { userId: req.user!.id, lotId },
+  });
+  res.status(201).json({ success: true, data: { favorited: true } });
+}
+
+export async function removeFavorite(req: Request, res: Response) {
+  const lotId = String(req.params.lotId);
+  await prisma.favoriteLot.deleteMany({
+    where: { userId: req.user!.id, lotId },
+  });
+  res.json({ success: true, data: { favorited: false } });
 }
 
 export async function runExpiryNow(_req: Request, res: Response) {

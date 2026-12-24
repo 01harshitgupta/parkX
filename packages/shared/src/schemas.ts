@@ -22,6 +22,7 @@ export const registerSchema = z.object({
   phone: z.string().trim().min(7).max(20).optional().or(z.literal('')),
   vehiclePlate: z.string().trim().min(3).max(20).optional().or(z.literal('')),
   vehicleType: z.enum(VEHICLE_TYPES).optional().default('SEDAN'),
+  accountType: z.enum(['USER', 'OWNER']).optional().default('USER'),
 });
 
 export const loginSchema = z.object({
@@ -122,6 +123,7 @@ export const createBookingSchema = z
     vehiclePlate: z.string().trim().min(3, 'Enter vehicle plate').max(20),
     vehicleType: z.enum(VEHICLE_TYPES).default('SEDAN'),
     confirmImmediately: z.boolean().optional().default(false),
+    couponCode: z.string().trim().max(24).optional().or(z.literal('')),
     notes: z.string().trim().max(300).optional(),
   })
   .refine((data) => new Date(data.endTime) > new Date(data.startTime), {
@@ -142,6 +144,15 @@ export const createBookingSchema = z
     },
     { message: 'Maximum booking duration is 72 hours', path: ['endTime'] },
   );
+
+export const extendBookingSchema = z.object({
+  minutes: z.enum(['30', '60', '120']).or(z.number().int().refine((n) => [30, 60, 120].includes(n), 'Choose 30, 60, or 120 minutes')).transform((v) => Number(v)),
+});
+
+export const applyCouponSchema = z.object({
+  code: z.string().trim().min(2).max(24),
+  subtotal: z.number().min(0),
+});
 
 export const confirmBookingSchema = z.object({
   method: z.enum(['SANDBOX_UPI', 'SANDBOX_CARD', 'PAY_AT_GATE']).default('PAY_AT_GATE'),

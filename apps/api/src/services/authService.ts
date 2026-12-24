@@ -62,6 +62,7 @@ export async function registerUser(
     phone?: string;
     vehiclePlate?: string;
     vehicleType?: VehicleType;
+    accountType?: 'USER' | 'OWNER';
   },
   meta?: SessionMeta,
 ) {
@@ -71,12 +72,13 @@ export async function registerUser(
   }
 
   const passwordHash = await bcrypt.hash(input.password, 12);
+  const safeRole = input.accountType === 'OWNER' ? 'OWNER' : 'USER';
   const user = await prisma.user.create({
     data: {
       name: input.name,
       email: input.email,
       passwordHash,
-      role: 'USER',
+      role: safeRole,
       phone: input.phone || null,
       vehiclePlate: input.vehiclePlate ? input.vehiclePlate.toUpperCase() : null,
       vehicleType: input.vehicleType ?? 'SEDAN',

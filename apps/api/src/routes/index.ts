@@ -1,11 +1,13 @@
 import { Router } from 'express';
 import {
   adminBookingsQuerySchema,
+  applyCouponSchema,
   confirmBookingSchema,
   createBookingSchema,
   createLotSchema,
   createReviewSchema,
   createSlotSchema,
+  extendBookingSchema,
   forgotPasswordSchema,
   joinWaitlistSchema,
   loginSchema,
@@ -48,6 +50,7 @@ const parkingRouter = Router();
 parkingRouter.get('/stats', asyncHandler(parkingController.getStats));
 parkingRouter.get('/cities', asyncHandler(parkingController.getCities));
 parkingRouter.get('/areas', asyncHandler(parkingController.getPopularAreas));
+parkingRouter.get('/geocode', asyncHandler(parkingController.geocode));
 parkingRouter.get('/', optionalAuth, validateQuery(parkingSearchSchema), asyncHandler(parkingController.searchLots));
 parkingRouter.get('/:id', asyncHandler(parkingController.getLotById));
 apiRouter.use('/parking', parkingRouter);
@@ -55,11 +58,15 @@ apiRouter.use('/parking', parkingRouter);
 // Bookings
 const bookingRouter = Router();
 bookingRouter.get('/price-preview', asyncHandler(bookingController.previewPrice));
+bookingRouter.get('/coupons', asyncHandler(bookingController.listCoupons));
+bookingRouter.post('/apply-coupon', validateBody(applyCouponSchema), asyncHandler(bookingController.applyCoupon));
 bookingRouter.get('/me', authenticate, asyncHandler(bookingController.myBookings));
 bookingRouter.post('/', authenticate, validateBody(createBookingSchema), asyncHandler(bookingController.create));
 bookingRouter.post('/check-in', authenticate, validateBody(qrCheckInSchema), asyncHandler(bookingController.checkIn));
 bookingRouter.get('/:id', authenticate, asyncHandler(bookingController.getById));
 bookingRouter.post('/:id/confirm', authenticate, validateBody(confirmBookingSchema), asyncHandler(bookingController.confirm));
+bookingRouter.post('/:id/check-out', authenticate, asyncHandler(bookingController.checkOut));
+bookingRouter.post('/:id/extend', authenticate, validateBody(extendBookingSchema), asyncHandler(bookingController.extend));
 bookingRouter.post('/:id/cancel', authenticate, asyncHandler(bookingController.cancel));
 apiRouter.use('/bookings', bookingRouter);
 
@@ -76,12 +83,18 @@ apiRouter.get('/waitlist/me', authenticate, asyncHandler(featureController.myWai
 apiRouter.post('/waitlist', authenticate, validateBody(joinWaitlistSchema), asyncHandler(featureController.joinWaitlist));
 apiRouter.delete('/waitlist/:id', authenticate, asyncHandler(featureController.cancelWaitlist));
 
-// Admin
+// Favorites
+apiRouter.get('/favorites', authenticate, asyncHandler(featureController.listFavorites));
+apiRouter.post('/favorites/:lotId', authenticate, asyncHandler(featureController.addFavorite));
+apiRouter.delete('/favorites/:lotId', authenticate, asyncHandler(featureController.removeFavorite));
+
+// Admin / Multi-tenant Lot Owner Console
 const adminRouter = Router();
-adminRouter.use(authenticate, requireRole('ADMIN'));
+adminRouter.use(authenticate, requireRole('ADMIN', 'OWNER'));
 adminRouter.get('/overview', asyncHandler(featureController.adminOverview));
 adminRouter.get('/bookings', validateQuery(adminBookingsQuerySchema), asyncHandler(featureController.adminBookings));
-adminRouter.post('/workers/expiry', asyncHandler(featureController.runExpiryNow));
+adminRouter.get('/bookings/export', asyncHandler(featureController.exportBookingsCsv));
+adminRouter.post('/workers/expiry', requireRole('ADMIN'), asyncHandler(featureController.runExpiryNow));
 adminRouter.get('/lots', validateQuery(parkingSearchSchema), asyncHandler(parkingController.adminListLots));
 adminRouter.post('/lots', validateBody(createLotSchema), asyncHandler(parkingController.createLot));
 adminRouter.patch('/lots/:id', validateBody(updateLotSchema), asyncHandler(parkingController.updateLot));

@@ -5,20 +5,18 @@ const config: Config = {
   theme: {
     extend: {
       colors: {
-        // Re-map navy & emerald tokens to a crisp Asphalt & Transit Cobalt palette
-        // so every component inherits the authentic parking-utility theme cleanly.
         navy: {
-          50: '#F8F9FB',
-          100: '#F1F3F6',
-          200: '#E5E7EB',
-          300: '#D1D5DB',
-          400: '#9CA3AF',
-          500: '#6B7280',
-          600: '#4B5563',
-          700: '#374151',
-          800: '#1F2937',
-          900: '#111827',
-          950: '#0B0F19',
+          50: '#F8FAFC',
+          100: '#F1F5F9',
+          200: '#E2E8F0',
+          300: '#CBD5E1',
+          400: '#94A3B8',
+          500: '#64748B',
+          600: '#475569',
+          700: '#27303F',
+          800: '#161C26',
+          900: '#0B0F17',
+          950: '#07090E',
         },
         emerald: {
           50: '#EFF6FF',
@@ -32,24 +30,25 @@ const config: Config = {
           800: '#1E3A8A',
           900: '#172554',
         },
-        signal: {
-          open: '#16A34A',
-          warn: '#D97706',
-          full: '#DC2626',
+        volt: {
+          400: '#22D3EE',
+          500: '#06B6D4',
         },
       },
       fontFamily: {
-        sans: ['var(--font-sans)', 'system-ui', '-apple-system', 'sans-serif'],
-        mono: ['var(--font-mono)', 'ui-monospace', 'SFMono-Regular', 'monospace'],
+        sans: ['var(--font-inter)', 'system-ui', 'sans-serif'],
+        display: ['var(--font-display)', 'var(--font-inter)', 'sans-serif'],
+        mono: ['var(--font-mono)', 'ui-monospace', 'monospace'],
       },
       boxShadow: {
-        soft: '0 1px 2px rgba(17, 24, 39, 0.04)',
-        card: '0 4px 14px -4px rgba(17, 24, 39, 0.08)',
-        elevated: '0 10px 28px -8px rgba(17, 24, 39, 0.14)',
+        soft: '0 1px 2px rgba(11, 15, 23, 0.04), 0 1px 3px rgba(11, 15, 23, 0.03)',
+        card: '0 12px 32px -12px rgba(11, 15, 23, 0.12), 0 2px 6px rgba(11, 15, 23, 0.04)',
+        elevated: '0 24px 60px -16px rgba(11, 15, 23, 0.28)',
+        glow: '0 0 0 1px rgba(37, 99, 235, 0.25), 0 12px 32px -8px rgba(37, 99, 235, 0.35)',
       },
       borderRadius: {
-        xl: '0.625rem',
-        '2xl': '0.75rem',
+        xl: '0.875rem',
+        '2xl': '1.125rem',
       },
     },
   },

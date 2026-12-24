@@ -4,11 +4,15 @@ import { isRedisConnected } from '../config/redis.js';
 import { cacheGet, cacheKeys, cacheSet } from './cacheService.js';
 import { toBookingDTO } from './bookingService.js';
 
-export async function getAdminOverview(): Promise<AdminOverviewDTO> {
-  const cached = await cacheGet<AdminOverviewDTO>(cacheKeys.adminOverview);
+export async function getAdminOverview(ownerId?: string): Promise<AdminOverviewDTO> {
+  const cacheKey = ownerId ? `${cacheKeys.adminOverview}:${ownerId}` : cacheKeys.adminOverview;
+  const cached = await cacheGet<AdminOverviewDTO>(cacheKey);
   if (cached) {
     return { ...cached, postgisEnabled: isPostgisEnabled(), redisConnected: isRedisConnected() };
   }
+
+  const lotFilter = ownerId ? { ownerId } : {};
+  const bookingLotFilter = ownerId ? { lot: { ownerId } } : {};
 
   const [
     locations,
@@ -21,22 +25,24 @@ export async function getAdminOverview(): Promise<AdminOverviewDTO> {
     recentBookingRows,
     last14DaysBookings,
   ] = await Promise.all([
-    prisma.parkingLot.count(),
-    prisma.parkingLot.count({ where: { isActive: true } }),
-    prisma.parkingSlot.groupBy({ by: ['status'], _count: { _all: true } }),
-    prisma.booking.groupBy({ by: ['status'], _count: { _all: true } }),
+    prisma.parkingLot.count({ where: lotFilter }),
+    prisma.parkingLot.count({ where: { ...lotFilter, isActive: true } }),
+    prisma.parkingSlot.groupBy({ by: ['status'], where: ownerId ? { lot: { ownerId } } : {}, _count: { _all: true } }),
+    prisma.booking.groupBy({ by: ['status'], where: bookingLotFilter, _count: { _all: true } }),
     prisma.user.count(),
     prisma.payment.aggregate({
-      where: { status: 'PAID' },
+      where: { status: 'PAID', ...(ownerId ? { booking: { lot: { ownerId } } } : {}) },
       _sum: { amount: true },
     }),
     prisma.parkingLot.findMany({
+      where: lotFilter,
       select: {
         area: true,
         slots: { select: { status: true } },
       },
     }),
     prisma.booking.findMany({
+      where: bookingLotFilter,
       orderBy: { createdAt: 'desc' },
       take: 8,
       include: {
@@ -48,6 +54,7 @@ export async function getAdminOverview(): Promise<AdminOverviewDTO> {
     }),
     prisma.booking.findMany({
       where: {
+        ...bookingLotFilter,
         createdAt: { gte: new Date(Date.now() - 14 * 86_400_000) },
       },
       select: { createdAt: true, startTime: true, totalAmount: true, status: true },
@@ -159,6 +166,6 @@ export async function getAdminOverview(): Promise<AdminOverviewDTO> {
     redisConnected: isRedisConnected(),
   };
 
-  await cacheSet(cacheKeys.adminOverview, overview, 20);
+  await cacheSet(cacheKey, overview, 20);
   return overview;
 }

@@ -119,6 +119,35 @@ function BookingDetailContent() {
     onError: (err) => toast(err instanceof ApiError ? err.message : 'Check-in failed', 'error'),
   });
 
+  const checkOutMutation = useMutation({
+    mutationFn: () => apiFetch<BookingDTO>(`/bookings/${id}/check-out`, { method: 'POST' }),
+    onSuccess: (b) => {
+      toast(
+        b.overstayFee > 0
+          ? `Checked out! Overstay fee: ${formatCurrency(b.overstayFee)}. Bay released.`
+          : 'Checked out cleanly! Bay released.',
+        'success',
+      );
+      queryClient.invalidateQueries({ queryKey: ['booking', id] });
+      queryClient.invalidateQueries({ queryKey: ['my-bookings'] });
+    },
+    onError: (err) => toast(err instanceof ApiError ? err.message : 'Check-out failed', 'error'),
+  });
+
+  const extendMutation = useMutation({
+    mutationFn: (minutes: number) =>
+      apiFetch<BookingDTO>(`/bookings/${id}/extend`, {
+        method: 'POST',
+        body: JSON.stringify({ minutes }),
+      }),
+    onSuccess: (_b, minutes) => {
+      toast(`Booking extended by +${minutes} min!`, 'success');
+      queryClient.invalidateQueries({ queryKey: ['booking', id] });
+      queryClient.invalidateQueries({ queryKey: ['my-bookings'] });
+    },
+    onError: (err) => toast(err instanceof ApiError ? err.message : 'Cannot extend booking', 'error'),
+  });
+
   if (isLoading || !booking) {
     return (
       <div className="mx-auto max-w-4xl space-y-4 px-4 py-10">
@@ -198,12 +227,27 @@ function BookingDetailContent() {
 
             <div className="mt-4 rounded-lg bg-gray-50 p-4 text-xs space-y-1.5 border border-gray-200">
               <div className="flex justify-between"><span>Base amount</span><span className="tabular-nums">{formatCurrency(booking.baseAmount)}</span></div>
+              {booking.discountAmount > 0 && (
+                <div className="flex justify-between text-green-700 font-semibold">
+                  <span>Promo ({booking.couponCode})</span>
+                  <span className="tabular-nums">-{formatCurrency(booking.discountAmount)}</span>
+                </div>
+              )}
               <div className="flex justify-between"><span>Platform service fee</span><span className="tabular-nums">{formatCurrency(booking.serviceFee)}</span></div>
               <div className="flex justify-between"><span>GST (18%)</span><span className="tabular-nums">{formatCurrency(booking.gstAmount)}</span></div>
+              {booking.overstayFee > 0 && (
+                <div className="flex justify-between text-amber-700 font-semibold">
+                  <span>Overstay fee</span>
+                  <span className="tabular-nums">{formatCurrency(booking.overstayFee)}</span>
+                </div>
+              )}
               <div className="flex justify-between border-t border-gray-200 pt-2 text-sm font-bold text-navy-900">
                 <span>Total Amount</span>
-                <span className="tabular-nums text-navy-900">{formatCurrency(booking.totalAmount)}</span>
+                <span className="font-mono tabular-nums text-navy-900">{formatCurrency(booking.totalAmount)}</span>
               </div>
+              {booking.extendedMinutes > 0 && (
+                <p className="text-[11px] text-blue-600 font-medium">Extended by +{booking.extendedMinutes} min total.</p>
+              )}
             </div>
           </Card>
 
@@ -218,6 +262,12 @@ function BookingDetailContent() {
                 <Badge variant={countdown.expired ? 'red' : 'amber'} className="font-mono text-xs">
                   Hold: {countdown.label}
                 </Badge>
+              </div>
+              <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-amber-100">
+                <div
+                  className="h-full rounded-full bg-amber-500 transition-all duration-1000"
+                  style={{ width: `${Math.min(100, Math.max(0, (countdown.remainingMs / (10 * 60_000)) * 100))}%` }}
+                />
               </div>
 
               <div className="mt-3 flex items-start gap-2 rounded-lg border border-blue-200 bg-blue-50 p-3 text-xs text-blue-900">
@@ -290,21 +340,32 @@ function BookingDetailContent() {
 
           {/* Post-Checkout Actions */}
           {!isPending && (
-            <div className="flex flex-wrap gap-2.5">
+            <div className="flex flex-wrap gap-2">
               {booking.status === 'CONFIRMED' && (
                 <Button onClick={() => checkInMutation.mutate(booking.qrToken)} disabled={checkInMutation.isPending}>
                   <QrCode className="h-4 w-4" /> Simulate Gate QR Scan
                 </Button>
               )}
               {['CONFIRMED', 'CHECKED_IN'].includes(booking.status) && (
-                <Button
-                  variant="outline"
-                  onClick={() => cancelMutation.mutate()}
-                  disabled={cancelMutation.isPending}
-                  className="text-red-600 border-red-200 hover:bg-red-50"
-                >
-                  <XCircle className="h-4 w-4" /> Cancel Booking
-                </Button>
+                <>
+                  <Button variant="navy" onClick={() => extendMutation.mutate(30)} disabled={extendMutation.isPending}>
+                    +30 min
+                  </Button>
+                  <Button variant="navy" onClick={() => extendMutation.mutate(60)} disabled={extendMutation.isPending}>
+                    +60 min
+                  </Button>
+                  <Button variant="outline" onClick={() => checkOutMutation.mutate()} disabled={checkOutMutation.isPending}>
+                    Check Out & Free Bay
+                  </Button>
+                  <Button
+                    variant="outline"
+                    onClick={() => cancelMutation.mutate()}
+                    disabled={cancelMutation.isPending}
+                    className="text-red-600 border-red-200 hover:bg-red-50"
+                  >
+                    <XCircle className="h-4 w-4" /> Cancel
+                  </Button>
+                </>
               )}
               <a
                 href={`https://www.openstreetmap.org/directions?to=${booking.lotLat},${booking.lotLng}`}
